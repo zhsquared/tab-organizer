@@ -18,6 +18,7 @@ from tabctl.store import (
     find_store,
     list_tabs,
 )
+from tabctl.store_combine import combine, split
 from tabctl.store_edit import (
     add_tab,
     canonical_time,
@@ -100,6 +101,17 @@ def add_parser(sub) -> None:
         "rm",
         *("directory", "url"),
         about="move a tab to Trash; from Trash, delete it for good",
+    )
+    action(
+        "combine",
+        "folder",
+        about="make a folder and the folders below it one file, "
+        "where each subfolder is a board",
+    )
+    action(
+        "split",
+        "folder",
+        about="make each board of a combined file a folder again",
     )
 
 
@@ -197,6 +209,22 @@ def discard(eidos: Path, store: Path, args) -> Outcome:
     return Outcome(0, record, f"{verb}: {tab.title}")
 
 
+def merge(eidos: Path, store: Path, args) -> Outcome:
+    tabs, boards = combine(eidos, store, args.folder)
+    record = {"tabs": tabs, "boards": boards}
+    folder = args.folder.strip("/")
+    return Outcome(
+        0, record, f"{folder}: one file, {tabs} tabs on {boards} boards"
+    )
+
+
+def separate(eidos: Path, store: Path, args) -> Outcome:
+    tabs, folders = split(eidos, store, args.folder)
+    record = {"tabs": tabs, "folders": folders}
+    folder = args.folder.strip("/")
+    return Outcome(0, record, f"{folder}: {tabs} tabs into {folders} folders")
+
+
 ACTIONS = {
     "tree": show_tree,
     "ls": show_tabs,
@@ -207,4 +235,6 @@ ACTIONS = {
     "rmdir": remove,
     "move": move,
     "rm": discard,
+    "combine": merge,
+    "split": separate,
 }

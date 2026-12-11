@@ -24,6 +24,8 @@ tabctl store rename Media/Movies Films
 tabctl store rmdir Media/Films       # only when it is empty
 tabctl store move Inbox URL Media    # a tab and its picture, to another directory
 tabctl store rm Media URL            # to Trash; from Trash, for good
+tabctl store combine Voyage/Places  # Places and the folders below it as one file, each subfolder a board
+tabctl store split Voyage/Places    # each board a folder again
 ```
 
 The store is the folder `--store` names, else `$TABCTL_STORE`, else `store = "FOLDER"` in `$XDG_CONFIG_HOME/tab-organizer/config.toml`. Each of these takes `--json`.
