@@ -30,6 +30,7 @@ from tabctl.store_edit import (
     make_directory,
     remove_directory,
     rename_directory,
+    web_address,
 )
 
 try:
@@ -74,6 +75,12 @@ def run_cli(*argv: str) -> tuple[int, str, str]:
 
 
 class Spellings(unittest.TestCase):
+    def test_an_address_is_encoded_as_a_browser_sends_it(self):
+        self.assertEqual(
+            web_address(" https://x/é a|b%20c?q=[1] "),
+            "https://x/%C3%A9%20a%7Cb%20c?q=[1]",
+        )
+
     def test_a_time_is_utc_with_milliseconds(self):
         east = timezone(timedelta(hours=-5))
         moment = datetime(2026, 12, 11, 0, 30, 15, 123456, tzinfo=east)

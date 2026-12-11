@@ -24,7 +24,7 @@ from tabctl import __version__
 MAX_SIDE = 640
 JPEG_QUALITY = 80
 PAGE_BYTES = 1_500_000
-PICTURE_BYTES = 8_000_000
+PICTURE_BYTES = 30_000_000
 FETCH_TIMEOUT_S = 12.0
 # Where sites put the picture for link previews, best first.
 PREVIEW_KEYS = (
@@ -147,14 +147,20 @@ def is_local(host: str) -> bool:
     return not all(ipaddress.ip_address(a).is_global for a in addresses)
 
 
-def fetch(url: str, limit: int, what: str) -> tuple[str, str, bytes]:
+def fetch(
+    url: str, limit: int, what: str, *, whole: bool = False
+) -> tuple[str, str, bytes]:
     """The final address, content type and first limit bytes of url.
-    Raises PictureError naming what failed: the page or the picture."""
+    With whole, a reply longer than limit is refused: a picture cut
+    short does not open. Raises PictureError naming what failed."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S) as reply:
             kind = reply.headers.get_content_type()
-            return reply.geturl(), kind, reply.read(limit)
+            body = reply.read(limit + 1)
+            if whole and len(body) > limit:
+                raise PictureError(f"{what} larger than {limit:,} bytes")
+            return reply.geturl(), kind, body[:limit]
     except urllib.error.HTTPError as error:
         error.close()
         raise PictureError(f"{what} refused: HTTP {error.code}") from None
@@ -181,7 +187,7 @@ def fetch_preview(url: str, *, local_ok: bool = False) -> bytes:
     host = urlsplit(picture_url).hostname or ""
     if not local_ok and is_local(host):
         raise PictureError("the preview image is at a local address")
-    return shrink(fetch(picture_url, PICTURE_BYTES, "picture")[2])
+    return shrink(fetch(picture_url, PICTURE_BYTES, "picture", whole=True)[2])
 
 
 def pillow():

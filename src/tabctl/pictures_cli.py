@@ -157,10 +157,12 @@ def fill(
 
 
 def store_donated(cache: Cache, url: str, picture: Path) -> None:
+    """Cache the other store's picture of url. When it does not open,
+    nothing is cached, so the page itself is asked."""
     try:
         cache.put(url, shrink_file(picture), FROM_ELSEWHERE)
-    except PictureError as error:
-        cache.put(url, None, str(error))
+    except PictureError:
+        return
 
 
 def shrink_file(picture: Path) -> bytes:

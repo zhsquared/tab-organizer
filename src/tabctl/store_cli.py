@@ -26,6 +26,7 @@ from tabctl.store_edit import (
     remove_directory,
     rename_directory,
 )
+from tabctl.store_import import import_tree
 from tabctl.store_move import move_tab, remove_tab
 
 # Inside [title](address), these would end the title or the address
@@ -112,6 +113,11 @@ def add_parser(sub) -> None:
         "split",
         "folder",
         about="make each board of a combined file a folder again",
+    )
+    action(
+        "import",
+        "source",
+        about="fill an empty store from a tree of TABS.md files",
     )
 
 
@@ -225,6 +231,15 @@ def separate(eidos: Path, store: Path, args) -> Outcome:
     return Outcome(0, record, f"{folder}: {tabs} tabs into {folders} folders")
 
 
+def bring_in(eidos: Path, store: Path, args) -> Outcome:
+    sources = import_tree(eidos, Path(args.source), store)
+    record = [{"path": s.path, "tabs": len(s.rows)} for s in sources]
+    tabs = sum(len(s.rows) for s in sources)
+    return Outcome(
+        0, record, f"imported {tabs} tabs into {len(sources)} directories"
+    )
+
+
 ACTIONS = {
     "tree": show_tree,
     "ls": show_tabs,
@@ -237,4 +252,5 @@ ACTIONS = {
     "rm": discard,
     "combine": merge,
     "split": separate,
+    "import": bring_in,
 }

@@ -6,6 +6,7 @@ import re
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from tabctl.eidos import query_rows, retry_stale, run
 from tabctl.store import (
@@ -29,6 +30,9 @@ from tabctl.store import (
 # Android's shared storage refuses these in a file name, and the store
 # is synced to a phone.
 UNSYNCABLE = re.compile(r'[:?*"<>|\\]')
+# Characters a URI may hold as they are; eidos refuses an address
+# with any other (a space, |, ^, a letter outside ASCII) unencoded.
+URI_SAFE = "!#$%&'()*+,/:;=?@[]~"
 
 
 def canonical_time(moment: datetime) -> str:
@@ -36,6 +40,12 @@ def canonical_time(moment: datetime) -> str:
     It refuses every other spelling as not canonical."""
     utc = moment.astimezone(UTC).isoformat(timespec="milliseconds")
     return utc.replace("+00:00", "Z")
+
+
+def web_address(url: str) -> str:
+    """url with every character a URI cannot hold percent-encoded, as
+    a browser sends it; encodings already there stay."""
+    return quote(url.strip(), safe=URI_SAFE)
 
 
 def clean_path(path: str) -> str:
@@ -59,6 +69,7 @@ def add_tab(
 ) -> tuple[SavedTab, bool]:
     """Save url in directory unless it is there already. Returns the
     tab, and whether this call added it."""
+    url = web_address(url)
 
     def attempt() -> tuple[SavedTab, bool]:
         rows = query_rows(eidos, directory.file, TABLE)
