@@ -5,16 +5,25 @@ import argparse
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from tabctl.eidos import find_eidos
 from tabctl.store import (
+    Directory,
     SavedTab,
     check,
     count_tabs,
     find_directory,
     find_store,
     list_tabs,
+)
+from tabctl.store_edit import (
+    add_tab,
+    canonical_time,
+    make_directory,
+    remove_directory,
+    rename_directory,
 )
 
 # Inside [title](address), these would end the title or the address
@@ -42,41 +51,54 @@ def add_parser(sub) -> None:
         "in $XDG_CONFIG_HOME/tab-organizer/config.toml)",
     )
     actions = store.add_subparsers(dest="action", required=True)
-    tree = actions.add_parser(
-        "tree", help="every directory and how many tabs it holds"
-    )
-    ls = actions.add_parser("ls", help="the tabs in one directory")
-    ls.add_argument("directory", help="its path in the store, as tree prints")
-    checked = actions.add_parser(
-        "check",
-        help="files that differ from the standard, and Syncthing "
-        "conflict copies",
-    )
-    for parser in (tree, ls, checked):
+
+    def action(name: str, *arguments: str, about: str):
+        parser = actions.add_parser(name, help=about)
+        for argument in arguments:
+            parser.add_argument(argument)
         parser.add_argument(
             "--json", action="store_true", help="print the result as JSON"
         )
+        return parser
+
+    action("tree", about="every directory and how many tabs it holds")
+    action("ls", "directory", about="the tabs in one directory")
+    action(
+        "check",
+        about="files that differ from the standard, and Syncthing "
+        "conflict copies",
+    )
+    add = action(
+        "add",
+        *("directory", "url"),
+        about="save an address in a directory, unless it is there already",
+    )
+    add.add_argument("--title", help="the tab's title (default: its address)")
+    action(
+        "mkdir",
+        "directory",
+        about="make a directory: a board under a combined file, else a "
+        "folder with its own tabs.eidos",
+    )
+    action(
+        "rename",
+        *("directory", "name"),
+        about="give a directory a new last name",
+    )
+    action("rmdir", "directory", about="remove an empty directory")
 
 
 def run(args: argparse.Namespace, environ: Mapping[str, str]) -> Outcome:
     eidos = find_eidos(environ)
     store = find_store(environ, args.store)
-    if args.action == "tree":
-        return show_tree(eidos, store)
-    if args.action == "ls":
-        directory = find_directory(eidos, store, args.directory)
-        return show_tabs(list_tabs(eidos, directory))
-    return show_check(eidos, store)
+    return ACTIONS[args.action](eidos, store, args)
 
 
-def show_tree(eidos: Path, store: Path) -> Outcome:
+def show_tree(eidos: Path, store: Path, _args) -> Outcome:
     """One line a directory: its tab count, its path, and (board) for
     a Bucket inside a combined file."""
     counted = count_tabs(eidos, store)
-    record = [
-        {"path": d.path, "bucket": d.bucket, "file": str(d.file), "tabs": n}
-        for d, n in counted
-    ]
+    record = [{**describe(d), "tabs": n} for d, n in counted]
     lines = [
         f"{n:>5}  {d.path or '.'}{' (board)' if d.bucket else ''}"
         for d, n in counted
@@ -86,20 +108,22 @@ def show_tree(eidos: Path, store: Path) -> Outcome:
     return Outcome(0, record, "\n".join(lines))
 
 
-def show_tabs(tabs: tuple[SavedTab, ...]) -> Outcome:
+def show_tabs(eidos: Path, store: Path, args) -> Outcome:
+    directory = find_directory(eidos, store, args.directory)
+    tabs = list_tabs(eidos, directory)
     return Outcome(
         0, [asdict(t) for t in tabs], "\n".join(map(markdown_line, tabs))
     )
 
 
 def markdown_line(tab: SavedTab) -> str:
-    """A tab as the Markdown list line a TABS.md file holds."""
+    """A tab as a Markdown list line: - [title](address)."""
     title = TITLE_SPECIALS.sub(r"\\\1", tab.title) or tab.url
     url = f"<{tab.url}>" if NEEDS_BRACKETS.search(tab.url) else tab.url
     return f"- [{title}]({url})"
 
 
-def show_check(eidos: Path, store: Path) -> Outcome:
+def show_check(eidos: Path, store: Path, _args) -> Outcome:
     """Exit status 1 when anything is wrong."""
     problems, files = check(eidos, store)
     record = [asdict(p) for p in problems]
@@ -107,3 +131,48 @@ def show_check(eidos: Path, store: Path) -> Outcome:
         return Outcome(0, record, f"no problems in {files} files")
     lines = [f"{p.path or '.'}: {p.text}" for p in problems]
     return Outcome(1, record, "\n".join(lines))
+
+
+def describe(directory: Directory) -> dict:
+    return {
+        "path": directory.path,
+        "bucket": directory.bucket,
+        "file": str(directory.file),
+    }
+
+
+def save(eidos: Path, store: Path, args) -> Outcome:
+    directory = find_directory(eidos, store, args.directory)
+    now = canonical_time(datetime.now(UTC))
+    tab, added = add_tab(eidos, directory, args.url, args.title, now)
+    verb = "saved in" if added else "already in"
+    record = {"added": added, "tab": asdict(tab)}
+    return Outcome(0, record, f"{verb} {directory.path or '.'}: {tab.title}")
+
+
+def make(eidos: Path, store: Path, args) -> Outcome:
+    made = make_directory(eidos, store, args.directory)
+    kind = "the board" if made.bucket else "the folder"
+    return Outcome(0, describe(made), f"made {kind} {made.path}")
+
+
+def rename(eidos: Path, store: Path, args) -> Outcome:
+    renamed = rename_directory(eidos, store, args.directory, args.name)
+    old = args.directory.strip("/")
+    return Outcome(0, describe(renamed), f"renamed {old} to {renamed.path}")
+
+
+def remove(eidos: Path, store: Path, args) -> Outcome:
+    removed = remove_directory(eidos, store, args.directory)
+    return Outcome(0, describe(removed), f"removed {removed.path}")
+
+
+ACTIONS = {
+    "tree": show_tree,
+    "ls": show_tabs,
+    "check": show_check,
+    "add": save,
+    "mkdir": make,
+    "rename": rename,
+    "rmdir": remove,
+}
