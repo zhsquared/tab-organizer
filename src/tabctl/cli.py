@@ -9,9 +9,10 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from tabctl import __version__
+from tabctl import __version__, store_cli
 from tabctl.client import TabctlError, find_socket, send_request
 from tabctl.dedupe import plan_closures
+from tabctl.eidos import EidosError
 from tabctl.host import HostRunningError, run_host
 from tabctl.model import (
     COLORS,
@@ -28,6 +29,7 @@ from tabctl.rules import (
     step_request,
 )
 from tabctl.stale import find_stale_tabs, format_age, parse_age
+from tabctl.store import StoreError
 
 # Firefox drops these from both ends of an address, as the WHATWG URL
 # standard says; urlsplit drops them only from the start, so "URL# "
@@ -134,6 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
     # extension's id as arguments; neither is needed.
     host = sub.add_parser("native-host", help=argparse.SUPPRESS)
     host.add_argument("firefox_args", nargs="*")
+    store_cli.add_parser(sub)
     return parser
 
 
@@ -203,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"tabctl native-host: {error}", file=sys.stderr)
             return 1
         return 0
+    if args.command == "store":
+        return run_store(args)
     try:
         return run_command(args, find_socket(os.environ, args.instance))
     except TabctlError as error:
@@ -211,6 +216,18 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, TypeError) as error:
         print(f"tabctl: {error}", file=sys.stderr)
         return 1
+
+
+def run_store(args: argparse.Namespace) -> int:
+    """A store command: it reads and writes files, with no host and
+    no Firefox behind it."""
+    try:
+        outcome = store_cli.run(args, os.environ)
+    except (StoreError, EidosError, OSError) as error:
+        print(f"tabctl: {error}", file=sys.stderr)
+        return 1
+    emit(args, outcome.record, outcome.text)
+    return outcome.status
 
 
 def run_command(args: argparse.Namespace, socket_path: Path) -> int:

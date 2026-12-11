@@ -1,12 +1,16 @@
-"""The store's readers, on scratch stores made with the real eidos
-command."""
+"""The store's readers and `tabctl store`, on scratch stores made
+with the real eidos command."""
 
+import io
 import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
+from tabctl.cli import main
 from tabctl.eidos import EidosError, find_eidos, run
 from tabctl.store import (
     FILE_NAME,
@@ -53,6 +57,13 @@ def make_store(folder: str) -> Path:
         [tab("d1", Bucket="Denver"), tab("b1", Bucket="Berlin"), tab("p1")],
     )
     return store
+
+
+def run_cli(*argv: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        status = main(list(argv))
+    return status, out.getvalue(), err.getvalue()
 
 
 class FindStore(unittest.TestCase):
@@ -173,6 +184,53 @@ class Check(unittest.TestCase):
                 ),
             },
         )
+
+
+@needs_eidos
+class StoreCommand(unittest.TestCase):
+    def test_tree_ls_and_check_print_the_store(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = str(make_store(folder))
+            _, tree, _ = run_cli("store", "--store", store, "tree")
+            _, tabs, _ = run_cli("store", "--store", store, "ls", "Blueprint")
+            status, checked, _ = run_cli("store", "--store", store, "check")
+        self.assertIn("    1  Voyage/Places/Berlin (board)", tree)
+        self.assertTrue(tree.endswith("5 tabs in 6 directories\n"))
+        self.assertEqual(
+            tabs,
+            "- [one](https://one.example/)\n- [two](https://two.example/)\n",
+        )
+        self.assertEqual((status, checked), (0, "no problems in 4 files\n"))
+
+    def test_json_carries_each_tab_and_check_exits_1_on_a_problem(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = make_store(folder)
+            where = ("store", "--store", str(store))
+            _, tabs, _ = run_cli(
+                *where, "ls", "Voyage/Places/Berlin", "--json"
+            )
+            (store / "Inbox" / FILE_NAME).write_text("not a database")
+            status, checked, _ = run_cli(*where, "check")
+        (only,) = json.loads(tabs)
+        self.assertEqual(
+            (only["title"], only["bucket"], only["picture"]),
+            ("b1", "Berlin", None),
+        )
+        self.assertEqual(status, 1)
+        self.assertIn("Inbox: eidos cannot read it", checked)
+
+    def test_says_what_is_missing_and_exits_1(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": folder}),
+        ):
+            os.environ.pop("TABCTL_STORE", None)
+            status, _, err = run_cli("store", "tree")
+            missing = run_cli("store", "--store", folder, "ls", "Nowhere")
+        self.assertEqual(status, 1)
+        self.assertIn("no store", err)
+        self.assertEqual(missing[0], 1)
+        self.assertIn("no directory 'Nowhere'", missing[2])
 
 
 if __name__ == "__main__":
