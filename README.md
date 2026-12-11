@@ -4,6 +4,10 @@ List, focus, open, close and group Firefox tabs from the command line, sort tabs
 
 A Firefox extension keeps a connection open to a small native host, and the `tabctl` command reaches the host over a Unix socket. The extension carries out each request with Firefox's `tabs` and `tabGroups` APIs, so it works on the Firefox you have open, with its real tab groups.
 
+## This fork
+
+This repository is `tab-organizer`, a fork of [jaehho/tabctl](https://github.com/jaehho/tabctl). The command, the native host and the extension are upstream's, and the command keeps the name `tabctl`. The remote `upstream` is jaehho/tabctl; `git fetch upstream && git merge upstream/main` brings in its changes.
+
 ## Install
 
 Needs Firefox 140 or later and Python 3.11 or later, with nothing beyond the standard library.
