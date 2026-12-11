@@ -7,15 +7,17 @@ writes {"error": {"code": ..., "message": ...}} to stderr.
 import json
 import shutil
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 RUN_TIMEOUT_S = 60.0
 PAGE_ROWS = 200
 PAGING_TRIES = 3
 STALE_REVISION = "stale-revision"
+
+T = TypeVar("T")
 
 
 class EidosError(Exception):
@@ -96,6 +98,25 @@ def refusal(text: str, status: int) -> EidosError:
         reason = text.strip() or f"exit status {status}"
         return EidosError("failed", f"eidos: {reason}")
     return EidosError(code, message)
+
+
+def read_revision(eidos: Path, file: Path) -> str:
+    """The file's revision now; eidos raises it by one on each write."""
+    return run(eidos, "file", "inspect", str(file))["revision"]
+
+
+def retry_stale(attempt: Callable[[], T]) -> T:
+    """attempt(), and once more when eidos says the file moved on.
+
+    attempt must read the revision it writes against, so that its
+    second run starts from what the other writer left.
+    """
+    try:
+        return attempt()
+    except EidosError as error:
+        if error.code != STALE_REVISION:
+            raise
+    return attempt()
 
 
 def query_rows(

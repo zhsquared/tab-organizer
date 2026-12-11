@@ -17,6 +17,8 @@ from tabctl.eidos import (
     EidosError,
     find_eidos,
     query_rows,
+    read_revision,
+    retry_stale,
     run,
 )
 
@@ -180,6 +182,41 @@ class QueryRows(unittest.TestCase):
         ):
             query_rows(Path("eidos"), Path("f.eidos"), "Tabs")
         self.assertEqual(raised.exception.code, STALE_REVISION)
+
+
+class RetryStale(unittest.TestCase):
+    @needs_eidos
+    def test_writes_on_the_second_try_after_another_writer(self):
+        """The first try names revision 1, which the earlier insert
+        has left behind; the second reads the revision again."""
+        tried = []
+
+        def attempt():
+            revision = read_revision(EIDOS, file) if tried else "1"
+            tried.append(revision)
+            return insert(file, ["second"], expected_revision=revision)
+
+        with tempfile.TemporaryDirectory() as folder:
+            file = make_file(folder)
+            insert(file, ["first"])
+            retry_stale(attempt)
+            got = query_rows(EIDOS, file, "Tabs")
+        self.assertEqual(tried, ["1", "2"])
+        self.assertEqual([r["Title"] for r in got.rows], ["first", "second"])
+
+    def test_lets_other_refusals_through_at_once(self):
+        attempt = mock.Mock(side_effect=EidosError("not-found", "no file"))
+        with self.assertRaises(EidosError) as raised:
+            retry_stale(attempt)
+        self.assertEqual(raised.exception.code, "not-found")
+        self.assertEqual(attempt.call_count, 1)
+
+    def test_tries_twice_at_most(self):
+        attempt = mock.Mock(side_effect=EidosError(STALE_REVISION, "moved"))
+        with self.assertRaises(EidosError) as raised:
+            retry_stale(attempt)
+        self.assertEqual(raised.exception.code, STALE_REVISION)
+        self.assertEqual(attempt.call_count, 2)
 
 
 if __name__ == "__main__":
