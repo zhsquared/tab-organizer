@@ -1,12 +1,16 @@
 """Saving tabs and changing directories, on scratch stores made with
 the real eidos command."""
 
+import io
+import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
+from tabctl.cli import main
 from tabctl.eidos import EidosError, find_eidos
 from tabctl.store import (
     ASSETS,
@@ -60,6 +64,13 @@ def save(store: Path, path: str, name: str):
 def titles(store: Path, path: str) -> list[str]:
     directory = find_directory(EIDOS, store, path)
     return [t.title for t in list_tabs(EIDOS, directory)]
+
+
+def run_cli(*argv: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        status = main(list(argv))
+    return status, out.getvalue(), err.getvalue()
 
 
 class Spellings(unittest.TestCase):
@@ -229,6 +240,43 @@ class RemoveDirectory(unittest.TestCase):
                     remove_directory(EIDOS, store, path)
             kept = (store / "Media" / FILE_NAME).exists()
         self.assertTrue(kept)
+
+
+@needs_eidos
+class EditCommands(unittest.TestCase):
+    def test_the_commands_say_what_they_did(self):
+        with tempfile.TemporaryDirectory() as folder:
+            where = ("store", "--store", str(make_store(folder)))
+            said = [
+                run_cli(*where, "mkdir", "Media")[1],
+                run_cli(*where, "mkdir", "Voyage/Places/Oslo")[1],
+                run_cli(*where, "add", "Media", "https://a.example/")[1],
+                run_cli(*where, "add", "Media", "https://a.example/")[1],
+                run_cli(*where, "rename", "Media", "Films")[1],
+                run_cli(*where, "rmdir", "Voyage/Places/Oslo")[1],
+            ]
+            _, added, _ = run_cli(
+                *where,
+                *("add", "Films", "https://b.example/"),
+                *("--title", "B", "--json"),
+            )
+            status, _, err = run_cli(*where, "rmdir", "Films")
+        self.assertEqual(
+            said,
+            [
+                "made the folder Media\n",
+                "made the board Voyage/Places/Oslo\n",
+                "saved in Media: https://a.example/\n",
+                "already in Media: https://a.example/\n",
+                "renamed Media to Films\n",
+                "removed Voyage/Places/Oslo\n",
+            ],
+        )
+        record = json.loads(added)
+        self.assertTrue(record["added"])
+        self.assertEqual(record["tab"]["title"], "B")
+        self.assertRegex(record["tab"]["saved"], r"^20\d\d-.*\.\d{3}Z$")
+        self.assertEqual((status, err), (1, "tabctl: Films holds 2 tabs\n"))
 
 
 if __name__ == "__main__":

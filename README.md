@@ -18,6 +18,10 @@ The store is a tree of folders. A folder that holds tabs has a `tabs.eidos`, one
 tabctl store tree                    # every directory and how many tabs it holds
 tabctl store ls Blueprint/Workflow   # one directory's tabs, as Markdown list lines
 tabctl store check                   # files that differ from the standard, and Syncthing conflict copies
+tabctl store add Blueprint/Workflow URL --title TITLE   # save an address, unless the directory has it already
+tabctl store mkdir Media/Movies      # a folder with its own tabs.eidos; under a combined file, a board
+tabctl store rename Media/Movies Films
+tabctl store rmdir Media/Films       # only when it is empty
 ```
 
 The store is the folder `--store` names, else `$TABCTL_STORE`, else `store = "FOLDER"` in `$XDG_CONFIG_HOME/tab-organizer/config.toml`. Each of these takes `--json`.
