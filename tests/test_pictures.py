@@ -144,6 +144,16 @@ class FetchPreview(unittest.TestCase):
         data = fetch_preview(f"{self.base}/page", local_ok=True)
         self.assertEqual(size_of(data), ("JPEG", (MAX_SIDE, 480)))
 
+    def test_refuses_a_picture_too_large_to_read_whole(self):
+        with (
+            mock.patch("tabctl.pictures.PICTURE_BYTES", 1000),
+            self.assertRaises(PictureError) as refused,
+        ):
+            fetch_preview(f"{self.base}/page", local_ok=True)
+        self.assertEqual(
+            str(refused.exception), "picture larger than 1,000 bytes"
+        )
+
     def test_names_why_there_is_no_picture(self):
         for path, reason in (
             ("/plain", "no preview image"),
@@ -204,6 +214,27 @@ class PicturesCommand(unittest.TestCase):
         for url in urls:
             add_tab(EIDOS, media, url, url, SAVED)
         return store
+
+    def test_fill_asks_the_page_when_the_other_stores_picture_is_broken(self):
+        donor = self.make_store("donor", ["https://a.example/"])
+        file = donor / "Media" / FILE_NAME
+        cut_short = self.root / "cut.png"
+        cut_short.write_bytes(picture(1200, 900)[:500])
+        attach_picture(EIDOS, file, read_tabs(EIDOS, file)[0].id, cut_short)
+        store = self.make_store("store", ["https://a.example/"])
+        fetched = mock.patch(
+            "tabctl.pictures_cli.fetch_preview",
+            return_value=shrink(picture(100, 100)),
+        )
+        where = ("pictures", "--store", str(store))
+        with fetched as fetch:
+            _, filled, _ = run_cli(
+                *where, "fill", "--from", str(donor), "--json"
+            )
+        self.assertEqual(
+            json.loads(filled), {"pages asked": 1, "pictures added": 1}
+        )
+        fetch.assert_called_once_with("https://a.example/")
 
     def test_fill_takes_pictures_from_another_store_then_from_pages(self):
         """The store keeps a duplicate row, as the Firefox export did;
