@@ -25,6 +25,7 @@ from tabctl.store_edit import (
     remove_directory,
     rename_directory,
 )
+from tabctl.store_move import move_tab, remove_tab
 
 # Inside [title](address), these would end the title or the address
 # early.
@@ -86,6 +87,16 @@ def add_parser(sub) -> None:
         about="give a directory a new last name",
     )
     action("rmdir", "directory", about="remove an empty directory")
+    action(
+        "move",
+        *("directory", "url", "target"),
+        about="move a tab, with its picture, to the directory target",
+    )
+    action(
+        "rm",
+        *("directory", "url"),
+        about="move a tab to Trash; from Trash, delete it for good",
+    )
 
 
 def run(args: argparse.Namespace, environ: Mapping[str, str]) -> Outcome:
@@ -167,6 +178,21 @@ def remove(eidos: Path, store: Path, args) -> Outcome:
     return Outcome(0, describe(removed), f"removed {removed.path}")
 
 
+def move(eidos: Path, store: Path, args) -> Outcome:
+    source = find_directory(eidos, store, args.directory)
+    target = find_directory(eidos, store, args.target)
+    tab = move_tab(eidos, source, args.url, target)
+    return Outcome(0, asdict(tab), f"moved to {target.path}: {tab.title}")
+
+
+def discard(eidos: Path, store: Path, args) -> Outcome:
+    source = find_directory(eidos, store, args.directory)
+    tab, for_good = remove_tab(eidos, store, source, args.url)
+    verb = "deleted for good" if for_good else "moved to Trash"
+    record = {"deleted": for_good, "tab": asdict(tab)}
+    return Outcome(0, record, f"{verb}: {tab.title}")
+
+
 ACTIONS = {
     "tree": show_tree,
     "ls": show_tabs,
@@ -175,4 +201,6 @@ ACTIONS = {
     "mkdir": make,
     "rename": rename,
     "rmdir": remove,
+    "move": move,
+    "rm": discard,
 }
