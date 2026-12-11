@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from tabctl import __version__, store_cli
+from tabctl import __version__, pictures_cli, store_cli
 from tabctl.client import TabctlError, find_socket, send_request
 from tabctl.dedupe import plan_closures
 from tabctl.eidos import EidosError
@@ -35,6 +35,7 @@ from tabctl.store import StoreError
 # standard says; urlsplit drops them only from the start, so "URL# "
 # would have a fragment here and none in Firefox.
 C0_CONTROL_OR_SPACE = "".join(map(chr, range(0x21)))
+FILE_COMMANDS = {"store": store_cli, "pictures": pictures_cli}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -137,6 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
     host = sub.add_parser("native-host", help=argparse.SUPPRESS)
     host.add_argument("firefox_args", nargs="*")
     store_cli.add_parser(sub)
+    pictures_cli.add_parser(sub)
     return parser
 
 
@@ -206,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"tabctl native-host: {error}", file=sys.stderr)
             return 1
         return 0
-    if args.command == "store":
+    if args.command in FILE_COMMANDS:
         return run_store(args)
     try:
         return run_command(args, find_socket(os.environ, args.instance))
@@ -219,11 +221,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def run_store(args: argparse.Namespace) -> int:
-    """A store command: it reads and writes files, with no host and
-    no Firefox behind it."""
+    """A store or pictures command: it reads and writes files, with no
+    host and no Firefox behind it."""
     try:
-        outcome = store_cli.run(args, os.environ)
-    except (StoreError, EidosError, OSError) as error:
+        outcome = FILE_COMMANDS[args.command].run(args, os.environ)
+    except (StoreError, EidosError, OSError, ImportError) as error:
         print(f"tabctl: {error}", file=sys.stderr)
         return 1
     emit(args, outcome.record, outcome.text)

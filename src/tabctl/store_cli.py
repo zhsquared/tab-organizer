@@ -43,14 +43,18 @@ class Outcome:
     text: str
 
 
-def add_parser(sub) -> None:
-    store = sub.add_parser("store", help="saved tabs, kept in Eidos files")
-    store.add_argument(
+def add_store_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
         "--store",
         metavar="FOLDER",
         help="the store's folder (default: $TABCTL_STORE, else `store` "
         "in $XDG_CONFIG_HOME/tab-organizer/config.toml)",
     )
+
+
+def add_parser(sub) -> None:
+    store = sub.add_parser("store", help="saved tabs, kept in Eidos files")
+    add_store_option(store)
     actions = store.add_subparsers(dest="action", required=True)
 
     def action(name: str, *arguments: str, about: str):

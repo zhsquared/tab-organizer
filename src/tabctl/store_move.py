@@ -111,8 +111,11 @@ def copy_tab(
     return next(t for t in read_tabs(eidos, target.file) if t.id == new_id)
 
 
-def attach_picture(eidos: Path, file: Path, row: str, picture: Path) -> None:
-    """Copy picture into the file's assets and set it on the row."""
+def attach_picture(
+    eidos: Path, file: Path, row: str, picture: Path, *, replace=False
+) -> None:
+    """Copy picture into the file's assets and set it on the row; with
+    replace, in place of the row's picture rather than beside it."""
 
     def attempt():
         return run(
@@ -120,6 +123,7 @@ def attach_picture(eidos: Path, file: Path, row: str, picture: Path) -> None:
             *("data", "asset", str(file), "import", "--table", TABLE),
             *("--row", row, "--field", "Picture"),
             *("--source", str(picture)),
+            *(("--replace",) if replace else ()),
             *("--expected-revision", read_revision(eidos, file)),
         )
 

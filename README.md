@@ -28,6 +28,20 @@ tabctl store rm Media URL            # to Trash; from Trash, for good
 
 The store is the folder `--store` names, else `$TABCTL_STORE`, else `store = "FOLDER"` in `$XDG_CONFIG_HOME/tab-organizer/config.toml`. Each of these takes `--json`.
 
+### Pictures
+
+Each tab's card in Eidos shows a picture: the image the page offers for link previews (`og:image` or `twitter:image`), shrunk to a JPEG of at most 640 pixels. These commands need Pillow (`sudo apt install python3-pil`).
+
+```sh
+tabctl pictures fill                 # a picture for every tab without one
+tabctl pictures fill --from OLD_STORE   # first take the picture the same address has in another store
+tabctl pictures fill --retry         # ask again the pages that gave none before
+tabctl pictures shrink               # a small JPEG in place of every larger picture
+tabctl pictures report               # how many tabs have a picture, and why the rest do not
+```
+
+Each takes a directory to work on one only. Pages are asked once, under the name `tab-organizer`, and local addresses are skipped. The pictures and the reason each page gave none are kept in `$XDG_CACHE_HOME/tab-organizer/pictures/`, outside the store.
+
 ## Install
 
 Needs Firefox 140 or later and Python 3.11 or later, with nothing beyond the standard library.

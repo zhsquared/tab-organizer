@@ -1,14 +1,20 @@
 """Pictures: reading a page's preview image from a local web server,
-shrinking it, and the cache."""
+shrinking it, the cache, and `tabctl pictures` on scratch stores."""
 
 import io
+import json
+import os
 import tempfile
 import threading
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
+from unittest import mock
 
+from tabctl.cli import main
+from tabctl.eidos import EidosError, find_eidos, run
 from tabctl.pictures import (
     MAX_SIDE,
     Cache,
@@ -19,13 +25,29 @@ from tabctl.pictures import (
     preview_address,
     shrink,
 )
+from tabctl.store import (
+    FILE_NAME,
+    TABLE,
+    create_file,
+    find_directory,
+    read_tabs,
+)
+from tabctl.store_edit import add_tab
+from tabctl.store_move import attach_picture
 
 try:
     from PIL import Image
 except ImportError:
     Image = None
 
+try:
+    EIDOS = find_eidos(os.environ)
+except EidosError:
+    EIDOS = None
+
 needs_pillow = unittest.skipUnless(Image, "Pillow is not installed")
+needs_eidos = unittest.skipUnless(EIDOS, "the eidos command is not installed")
+SAVED = "2026-12-11T05:00:00.000Z"
 
 
 def picture(width: int, height: int, kind: str = "PNG") -> bytes:
@@ -153,6 +175,99 @@ class CacheFile(unittest.TestCase):
         self.assertEqual(
             (kept, reason, nothing), (b"jpeg bytes", "no preview image", None)
         )
+
+
+def run_cli(*argv: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        status = main(list(argv))
+    return status, out.getvalue(), err.getvalue()
+
+
+@needs_pillow
+@needs_eidos
+class PicturesCommand(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.root = Path(self.folder.name)
+        patched = mock.patch.dict(
+            os.environ, {"XDG_CACHE_HOME": str(self.root / "cache")}
+        )
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.addCleanup(self.folder.cleanup)
+
+    def make_store(self, name: str, urls: list[str]) -> Path:
+        store = self.root / name
+        create_file(EIDOS, store / "Media" / FILE_NAME)
+        media = find_directory(EIDOS, store, "Media")
+        for url in urls:
+            add_tab(EIDOS, media, url, url, SAVED)
+        return store
+
+    def test_fill_takes_pictures_from_another_store_then_from_pages(self):
+        """The store keeps a duplicate row, as the Firefox export did;
+        both rows of an address get its picture."""
+        donor = self.make_store("donor", ["https://a.example/"])
+        file = donor / "Media" / FILE_NAME
+        big = self.root / "big.png"
+        big.write_bytes(picture(1200, 900))
+        attach_picture(EIDOS, file, read_tabs(EIDOS, file)[0].id, big)
+        store = self.make_store(
+            "store", ["https://a.example/", "https://b.example/"]
+        )
+        twice = json.dumps({"Title": "again", "URL": "https://a.example/"})
+        target = store / "Media" / FILE_NAME
+        run(
+            EIDOS,
+            "data",
+            "mutate",
+            str(target),
+            "--table",
+            TABLE,
+            "--insert",
+            twice,
+        )
+        fetched = mock.patch(
+            "tabctl.pictures_cli.fetch_preview",
+            side_effect=PictureError("no preview image"),
+        )
+        where = ("pictures", "--store", str(store))
+        with fetched as fetch:
+            _, filled, _ = run_cli(
+                *where, "fill", "--from", str(donor), "--json"
+            )
+            run_cli(*where, "fill")
+        _, reported, _ = run_cli(*where, "report")
+        tabs = read_tabs(EIDOS, target)
+        self.assertEqual(
+            json.loads(filled),
+            {"pages asked": 1, "pictures added": 2, "still blank": 1},
+        )
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual([bool(t.picture) for t in tabs], [True, False, True])
+        self.assertEqual(
+            reported,
+            "2 of 3 tabs have a picture (66%)\n     1  no preview image\n",
+        )
+
+    def test_shrink_replaces_a_large_picture_and_deletes_it(self):
+        store = self.make_store("store", ["https://a.example/"])
+        file = store / "Media" / FILE_NAME
+        big = self.root / "big.png"
+        big.write_bytes(picture(1200, 900))
+        attach_picture(EIDOS, file, read_tabs(EIDOS, file)[0].id, big)
+        _, said, _ = run_cli("pictures", "--store", str(store), "shrink")
+        _, again, _ = run_cli("pictures", "--store", str(store), "shrink")
+        (tab,) = read_tabs(EIDOS, file)
+        assets = sorted(p.name for p in (store / "Media" / "assets").iterdir())
+        kept = (store / "Media" / tab.picture).read_bytes()
+        self.assertEqual(
+            (said, again),
+            ("1 pictures shrunk\n", "every picture is already small\n"),
+        )
+        self.assertEqual(assets, [Path(tab.picture).name])
+        self.assertEqual(size_of(kept), ("JPEG", (MAX_SIDE, 480)))
 
 
 if __name__ == "__main__":
