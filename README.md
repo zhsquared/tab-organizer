@@ -6,7 +6,21 @@ A Firefox extension keeps a connection open to a small native host, and the `tab
 
 ## This fork
 
-This repository is `tab-organizer`, a fork of [jaehho/tabctl](https://github.com/jaehho/tabctl). The command, the native host and the extension are upstream's, and the command keeps the name `tabctl`. The remote `upstream` is jaehho/tabctl; `git fetch upstream && git merge upstream/main` brings in its changes.
+This repository is `tab-organizer`, a fork of [jaehho/tabctl](https://github.com/jaehho/tabctl). The command, the native host and the extension are upstream's, and the command keeps the name `tabctl`. The remote `upstream` is jaehho/tabctl; `git fetch upstream && git merge upstream/main` brings in its changes. The fork adds `tabctl store`.
+
+## The tab store
+
+`tabctl store` works on saved tabs kept in [Eidos](https://github.com/mayneyao/eidos) files, with no Firefox involved. It needs the `eidos` command; `TABCTL_EIDOS` names one that is not on `PATH`.
+
+The store is a tree of folders. A folder that holds tabs has a `tabs.eidos`, one row a tab. A `tabs.eidos` with a Bucket field is a combined file: each Bucket is a directory of its own, shown in Eidos as a board.
+
+```sh
+tabctl store tree                    # every directory and how many tabs it holds
+tabctl store ls Blueprint/Workflow   # one directory's tabs, as Markdown list lines
+tabctl store check                   # files that differ from the standard, and Syncthing conflict copies
+```
+
+The store is the folder `--store` names, else `$TABCTL_STORE`, else `store = "FOLDER"` in `$XDG_CONFIG_HOME/tab-organizer/config.toml`. Each of these takes `--json`.
 
 ## Install
 
